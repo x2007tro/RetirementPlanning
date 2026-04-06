@@ -1,0 +1,130 @@
+"""
+Entry point — runs base case (+ scenarios when implemented).
+
+Usage:
+    python main.py                       # Base case only
+    python main.py --scenarios all       # Base case + all included scenarios
+    python main.py --scenarios low_returns pspp_exit_ke
+"""
+
+import argparse
+import sys
+import os
+from datetime import datetime
+from openpyxl import Workbook
+
+from loader import load_all
+from projection import run_projection
+from scenarios import apply_overrides
+from output import (build_summary, print_terminal, write_excel,
+                     write_expense_at_retirement, write_pension_calculation,
+                     write_holdings_detail, write_contribution_room,
+                     write_re_snapshot, write_mortgage_schedule,
+                     write_property_growth)
+
+
+OUTPUT_DIR = os.path.join(os.path.dirname(__file__), 'output')
+TIMESTAMP = datetime.now().strftime('%Y%m%d_%H%M%S')
+OUTPUT_PATH = os.path.join(OUTPUT_DIR, f'retirement_output_{TIMESTAMP}.xlsx')
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Family Retirement Planning Model')
+    parser.add_argument('--scenarios', nargs='*', default=None,
+                        help='Scenarios to run (use "all" for all included)')
+    args = parser.parse_args()
+
+    print("Loading data...")
+    data = load_all()
+
+    # Validate critical inputs
+    for mid in ['ke', 'casey']:
+        m = data.members[mid]
+        if m.current_annual_base_salary == 0:
+            print(f"WARNING: {m.name}'s base salary is $0 in workbook — update family_members sheet")
+
+    print(f"\nAccount starting balances:")
+    for acct_id, bal in sorted(data.account_balances.items()):
+        print(f"  {acct_id}: ${bal:,.2f}")
+
+    # Determine scenarios to run (base_case always first)
+    scenario_ids = ['base_case']
+    if args.scenarios is None or (args.scenarios and 'all' in args.scenarios):
+        # Default: run all scenarios marked include_in_summary
+        scenario_ids += [
+            s.scenario_id for s in data.scenarios
+            if s.include_in_summary and s.scenario_id != 'base_case'
+        ]
+    elif args.scenarios:
+        scenario_ids += args.scenarios
+
+    print(f"\nRunning: {scenario_ids}")
+
+    summaries = {}
+    results = {}
+    labels = {}
+
+    for sid in scenario_ids:
+        # Find scenario description from workbook
+        for s in data.scenarios:
+            if s.scenario_id == sid:
+                labels[sid] = s.description[:30]
+                break
+        else:
+            labels[sid] = sid
+
+        print(f"  {sid}...")
+
+        # Apply scenario overrides to cloned data
+        scenario_data = apply_overrides(data, sid)
+        result = run_projection(scenario_data)
+        summary = build_summary(scenario_data, result)
+
+        results[sid] = result
+        summaries[sid] = summary
+
+    # Terminal output
+    print_terminal(data, summaries, labels)
+
+    # Excel output
+    wb = Workbook()
+    if 'Sheet' in wb.sheetnames:
+        del wb['Sheet']
+
+    for sid in scenario_ids:
+        write_excel(data, results[sid], summaries[sid], sid, wb,
+                    write_details=(sid == 'base_case'))
+
+    # Write dedicated tabs (uses base_case result)
+    base_result = results['base_case']
+    write_expense_at_retirement(data, base_result, wb)
+    write_pension_calculation(data, base_result, wb)
+    write_holdings_detail(data, wb)
+    write_contribution_room(data, base_result, wb)
+    write_re_snapshot(data, base_result, wb)
+    write_property_growth(data, base_result, wb)
+    write_mortgage_schedule(data, base_result, wb)
+
+    # Reorder tabs
+    desired_order = [
+        'summary',
+        'expense at retirement',
+        'pension payment calculation',
+        'investment holdings',
+        'contribution room',
+        'investment account growth',
+        'RE snapshot at retirement',
+        'property growth',
+        'mortgage payment schedule',
+    ]
+    for i, name in enumerate(desired_order):
+        if name in wb.sheetnames:
+            current_idx = wb.sheetnames.index(name)
+            wb.move_sheet(name, offset=i - current_idx)
+
+    wb.save(OUTPUT_PATH)
+    print(f"Excel output: {OUTPUT_PATH}")
+
+
+if __name__ == '__main__':
+    main()
