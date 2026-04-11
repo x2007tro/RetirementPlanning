@@ -633,6 +633,9 @@ def run_projection(data: ModelData, overrides: dict = None) -> ProjectionResult:
         # ── C1: Family surplus ──
         ke_salary = ke.current_annual_base_salary * ((1 + salary_growth / 100.0) ** yrs) if ke_working and ke.current_annual_base_salary > 0 else 0.0
         casey_salary = casey.current_annual_base_salary * ((1 + salary_growth / 100.0) ** yrs) if casey_working and casey.current_annual_base_salary > 0 else 0.0
+        # Parental leave: Casey's salary reduced by $60k in 2026 and 2027
+        if year in (2026, 2027):
+            casey_salary = max(0, casey_salary - 60000)
         ke_gross = ke_salary + ke_salary * ke.performance_bonus_pct_of_base if ke_working else 0.0
         casey_gross = casey_salary + casey_salary * casey.performance_bonus_pct_of_base if casey_working else 0.0
         combined_gross = ke_gross + casey_gross
@@ -685,6 +688,9 @@ def run_projection(data: ModelData, overrides: dict = None) -> ProjectionResult:
                 if working and salary > 0:
                     prior_sal = data.members[mid].current_annual_base_salary * (
                         (1 + salary_growth / 100.0) ** (yrs - 1))
+                    # Parental leave: Casey's prior year salary reduced in 2026-2027
+                    if mid == 'casey' and (year - 1) in (2026, 2027):
+                        prior_sal = max(0, prior_sal - 60000)
                     pa = 0.0
                     if data.members[mid].pspp_enrolled:
                         pa = pension_adjustment(accrual_rate_pct / 100.0, prior_sal)
