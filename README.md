@@ -31,7 +31,8 @@ python main.py --scenarios job_loss_ke retire_later_65   # Base case + specific 
 │   ├── casey_nonreg_holding.csv
 │   └── family_resp_holding.csv      # Shared RESP file (50% Rey, 50% Jey)
 ├── output/                          # Generated output
-│   └── retirement_output_YYYYMMDD_HHMMSS.xlsx  # Timestamped Excel output (each run creates a new file)
+│   ├── retirement_output_YYYYMMDD_HHMMSS.xlsx  # Summary: one tab per scenario with retirement snapshot
+│   └── debugging_YYYYMMDD_HHMMSS.xlsx          # Detail tabs: C1-C10, pensions, holdings, RE, mortgages (base case)
 ├── main.py                          # Entry point — runs base case + all scenarios
 ├── loader.py                        # Reads all Excel sheets into structured objects
 ├── portfolio.py                     # Parses Yahoo Finance holdings CSVs for market values
@@ -176,7 +177,7 @@ OAS: flat monthly benefit from `key_assumptions`, indexed to CPI quarterly.
 `BASE_YEAR` is pinned to the current year dynamically (`datetime.now().year`). `START_YEAR = BASE_YEAR - 1` (for starting balance rows).
 
 For each year from BASE_YEAR to `max(life_expectancy)`:
-1. **Income sources**: salary (pre-retirement), PSPP pension, CPP, OAS, net rental income, portfolio drawdown (post-retirement)
+1. **Income sources**: salary (pre-retirement), PSPP pension, CPP, OAS, net rental income, portfolio drawdown (post-retirement). **Parental leave**: Casey's salary is reduced by $60,000 in 2026 and 2027 to account for parental leave. The reduction also affects RRSP room generation for those years. 2028 salary resumes normal growth trajectory.
 2. **Expenses**: decomposed into categories (day_to_day, education, vacation, healthcare, one_time) plus Cherrilee total expense from property growth table, plus per-property negative net rental income from investment properties (Archangel, StMary, Delora, McClure). When an investment property's net rental income is negative (expenses exceed rent), the shortfall is added as a household expense. Cherrilee-related items in `expected_expenses` should not duplicate costs already in `property_expenses`.
 3. **Savings**: pre-retirement surplus goes into investment accounts. Distribution order: Rey RESP -> Jey RESP -> Casey TFSA -> Ke TFSA -> Casey RRSP -> Ke RRSP -> Casey non-reg. Ke non-reg receives no new contributions.
 4. **Portfolio growth**: apply `nominal_investment_return_pct` to all account balances
@@ -312,7 +313,12 @@ The `scenario_overrides` sheet in the input workbook defines all parameter overr
 
 ## Output Format
 
-The model produces two output types: **terminal output** (printed tables) and **Excel output** (`retirement_output_YYYYMMDD_HHMMSS.xlsx`). Both are generated on every run. Each run creates a new timestamped file so all versions are preserved.
+The model produces three outputs on every run:
+1. **Terminal output** — printed snapshot table
+2. **Summary Excel** (`output/retirement_output_YYYYMMDD_HHMMSS.xlsx`) — one tab per scenario, each with a single retirement snapshot table
+3. **Debug Excel** (`output/debugging_YYYYMMDD_HHMMSS.xlsx`) — all detail tabs (base case only)
+
+Both Excel files share the same timestamp. Each run creates new timestamped files so all versions are preserved.
 
 ---
 
@@ -322,60 +328,34 @@ Which scenarios appear in the summary is controlled by the `include_in_summary` 
 
 ---
 
-### Main Report (always generated)
+### Retirement Snapshot (per scenario)
 
-The main report is printed to terminal and written to the `summary` sheet in the output Excel file. Layout: metric labels as rows, scenarios as columns. Base case is always the first column.
+Each scenario gets its own tab in the summary Excel and a column in the terminal output. All figures are **real (BASE_YEAR $)**. The header includes the scenario's retirement year: `--- Retirement (YYYY) Snapshot (Real; BASE_YEAR$) ---`.
 
-**Table 1 — Dollar Metrics (all figures real BASE_YEAR $)**
+Indented rows are sub-items of the row above them.
 
-| Metric | Description |
-|---|---|
-| Annual income | Pension + RRSP annuity + net rental income, after tax |
-| Liquid cash at retirement | TFSA + non-reg balance at retirement date |
-| RESP balance at retirement | Combined Rey + Jey RESP balance at Ke's retirement date |
-| RE equity | Total appraised value - outstanding mortgages across all 5 properties |
-
-**Table 2 — Pass / Fail Scorecard**
-
-| Target | Threshold | Basis |
+| Row | Description | Indented |
 |---|---|---|
-| Net income | >= target from `retirement_targets` sheet | Real, after tax |
-| Liquidity | >= target from `retirement_targets` sheet | Real, TFSA + non-reg only |
-| Mortgage-free | All mortgages = $0 | At Ke's retirement date |
-| Estate | >= target from `retirement_targets` sheet | Real, TFSA + non-reg + RE equity at life expectancy |
+| Annual income | Total net income after tax (real) | |
+| Ke pension gross | Ke PSPP + CPP + OAS (real) | yes |
+| Casey pension gross | Casey PSPP + CPP + OAS (real) | yes |
+| RRSP annuity gross | Combined RRSP annuity (real) | yes |
+| Net rental gross | Net rental from investment properties (real) | yes |
+| Total gross | Sum of all income sources before tax (real) | yes |
+| Total net | After-tax income (real) | yes |
+| Liquid cash at retirement | TFSA + non-reg balance (real) | |
+| TFSA | Combined Ke + Casey TFSA (real) | yes |
+| Non-registered | Combined Ke + Casey non-reg (real) | yes |
+| RESP | Combined Rey + Jey RESP (real) | |
+| RE equity | Total property value - outstanding mortgages (real) | |
 
-**Table 3 — Income Sources**
-
-| Metric |
-|---|
-| Ke pension gross (nominal) |
-| Casey pension gross (nominal) |
-| RRSP annuity gross (nominal) |
-| Net rental gross (nominal) |
-| Total gross / tax / net (nominal) |
-| Total net (real) |
-| Total expense (nominal and real) |
-
-**Wealth Snapshot (nominal)**
-
-| Metric |
-|---|
-| TFSA, Non-registered, Liquid cash (TFSA + non-reg) |
-| RESP, RE equity, Total wealth |
-
-**Wealth Snapshot (real BASE_YEAR $)**
-
-| Metric |
-|---|
-| Liquid cash, RESP, RE equity |
-
-Note: RRSP excluded from wealth snapshot — annuitized into income stream above. RESP shown separately from liquid cash — restricted to education use.
+Note: RRSP excluded from wealth rows — annuitized into income stream above. RESP shown separately from liquid cash — restricted to education use.
 
 ---
 
-### Detail Tables (always generated as dedicated Excel tabs)
+### Detail Tables (debugging workbook)
 
-All detail tables are written to dedicated tabs in the output Excel file on every run.
+All detail tables are written to dedicated tabs in the debugging Excel file (`debugging_YYYYMMDD_HHMMSS.xlsx`) on every run. All detail tabs reflect the **base case** scenario.
 
 **Tab: `expense at retirement`**
 
@@ -433,21 +413,30 @@ Per mortgage, full amortization schedule to payoff. Columns: Year, Beg Balance, 
 
 ---
 
-### Output Excel File Structure (`output/retirement_output_YYYYMMDD_HHMMSS.xlsx`)
+### Summary Excel (`output/retirement_output_YYYYMMDD_HHMMSS.xlsx`)
 
-| # | Sheet | Contents |
-|---|---|---|
-| 1 | `summary` | Tables 1-3, Wealth Snapshots — all scenarios as columns |
-| 2 | `expense at retirement` | Expense schedule at Ke's retirement (base case) |
-| 3 | `pension payment calculation` | PSPP (B1), CPP (B2), OAS (B3) calculation details (base case) |
-| 4 | `investment holdings` | Per-account holdings breakdown from CSVs |
-| 5 | `contribution room` | TFSA/RRSP room tracking, Ke and Casey separate (base case) |
-| 6 | `investment account growth` | C1 surplus, C2 distribution, C3-C10 account tables (base case) |
-| 7 | `RE snapshot at retirement` | Per-property snapshot at retirement (base case) |
-| 8 | `property growth` | Per-property annual growth to 2086 (base case) |
-| 9 | `mortgage payment schedule` | Per-mortgage amortization schedule (base case) |
+One tab per scenario. Each tab contains the Retirement Snapshot table described above.
 
-All tabs except `summary` always reflect the **base case** scenario. Only the `summary` tab shows all scenarios as columns.
+| Sheet | Contents |
+|---|---|
+| `base_case` | Retirement snapshot for base case |
+| `job_loss_ke` | Retirement snapshot for job loss scenario |
+| ... | One tab per included scenario |
+
+### Debug Excel (`output/debugging_YYYYMMDD_HHMMSS.xlsx`)
+
+All detail tabs, base case only.
+
+| Sheet | Contents |
+|---|---|
+| `expense at retirement` | Expense schedule at Ke's retirement |
+| `pension payment calculation` | PSPP (B1), CPP (B2), OAS (B3) calculation details |
+| `investment holdings` | Per-account holdings breakdown from CSVs |
+| `contribution room` | TFSA/RRSP room tracking, Ke and Casey separate |
+| `investment account growth` | C1 surplus, C2 distribution, C3-C10 account tables |
+| `RE snapshot at retirement` | Per-property snapshot at retirement |
+| `property growth` | Per-property annual growth to 2086 |
+| `mortgage payment schedule` | Per-mortgage amortization schedule |
 
 All numbers are rounded to nearest dollar with comma formatting.
 
@@ -455,11 +444,10 @@ All numbers are rounded to nearest dollar with comma formatting.
 
 ### Terminal Output
 
-- Opens with a personalized message: "Ke, if you and your spouse both retire at age X, you are expected to have $A of annual net income, liquid cash of $B and real estate equity of $C. The amounts are in real terms (BASE_YEAR dollars)." Amounts rounded to nearest thousand.
-- Followed by a key assumptions line: "Key assumptions include CPI x%, salary growth rate y%, real estate growth rate z%, investment return a% and b% vacancy rate."
-- Prints the same summary as the Excel `summary` tab (metrics as rows, scenarios as columns)
-- Sections: Table 1, Table 2, Table 3, Wealth Snapshot (nominal), Wealth Snapshot (real)
-- Inline warnings: OAS clawback risk, Rule of 85 near-miss (margin < 1 year)
+- Prints the same Retirement Snapshot as the Excel summary — metric labels as rows, scenarios as columns
+- Each scenario column shows its retirement year (e.g., `Retire 2046`)
+- Sub-items are indented with leading spaces, matching the Excel indentation
+- All figures are real (BASE_YEAR $)
 
 ---
 
@@ -467,32 +455,20 @@ All numbers are rounded to nearest dollar with comma formatting.
 
 All tables across summary and detail tabs must reconcile. The following checks must pass before the model output is considered valid. If any check fails, the model must raise an error and halt — do not silently produce inconsistent output.
 
-**Summary Table 3 ← C3–C10 (account balances)**
-- TFSA in Summary Table 3 = C6 + C5 ending balance at Ke's retirement date
-- Non-reg in Summary Table 3 = C10 + C9 ending balance at Ke's retirement date
-- RRSP annuity in Summary Table 3 = (C8 + C7 ending balance at year before retirement) × `rrsp_annuity_rate_pct`
-- RESP in Summary Table 3 = C3 + C4 ending balance at Ke's retirement date
-- Total liquid cash in Summary Table 3 = TFSA + non-reg (RRSP and RESP excluded from liquid cash)
-
 **C3–C10 ← C2 (transfers)**
 - Transfer in column for each account in C3–C10 must equal the corresponding distribution column in C2 for that year
 - C1 net surplus must equal sum of all distributions in C2 (excluding CESG which is government-funded)
 
-**Summary Table 1 ← Summary Table 3**
-- Annual income in Summary Table 1 = total income (net real) from Summary Table 3
-- Liquid cash in Summary Table 1 = total liquid cash (real) from Summary Table 3
-- RESP balance in Summary Table 1 = RESP balance (real) from Summary Table 3
-- RE equity in Summary Table 1 = total RE net equity (real) from Summary Table 3
+**Snapshot ← C3-C10 and E1**
+- Liquid cash in snapshot = (C6 + C5 ending balance) + (C10 + C9 ending balance) at Ke's retirement, deflated to real
+- RESP in snapshot = (C3 + C4 ending balance) at Ke's retirement, deflated to real
+- RRSP annuity in snapshot = (C8 beg + C7 beg at retirement) × annuity rate, deflated to real
+- RE equity in snapshot = total net equity from E1, deflated to real
+- Net rental in snapshot = total net rental from E1 (investment properties only), deflated to real
 
-**Summary Table 2 ← Summary Table 1**
-- Income pass/fail = annual income in Summary Table 1 vs threshold from `retirement_targets`
-- Liquid cash pass/fail = liquid cash in Summary Table 1 vs threshold from `retirement_targets`
-- Mortgage-free pass/fail = all outstanding mortgage balances = $0 at retirement date (from E3)
-- Estate pass/fail = (TFSA + non-reg at life expectancy) + RE equity at life expectancy vs threshold from `retirement_targets`
-
-**Summary ← `RE snapshot at retirement`**
-- Net rental income in summary = total net rental income from RE snapshot (sum across all investment properties)
-- RE equity in summary = total RE net equity from RE snapshot (sum across all properties)
+**Snapshot ← `RE snapshot at retirement`**
+- Net rental income in snapshot = total net rental income from RE snapshot (sum across all investment properties)
+- RE equity in snapshot = total RE net equity from RE snapshot (sum across all properties)
 
 **`property growth` ← `RE snapshot at retirement`**
 - Net rental income in property growth for each property at retirement year = net rental income in RE snapshot for that property
@@ -504,8 +480,8 @@ All tables across summary and detail tabs must reconcile. The following checks m
 - Mortgage payments in property growth for each year = annual payment in mortgage schedule for that year and property
 
 **Nominal ↔ Real consistency**
-- Every nominal figure must have a corresponding real figure deflated at `cpi_inflation_rate_pct` over the correct number of years from 2026
-- Real figures in Summary Table 1 and 3 must use Ke's retirement date as the deflation reference point (number of years = retirement year - BASE_YEAR)
+- Every nominal figure must have a corresponding real figure deflated at `cpi_inflation_rate_pct` over the correct number of years from BASE_YEAR
+- Real figures in the snapshot use Ke's retirement date as the deflation reference point (number of years = retirement year - BASE_YEAR)
 
 ---
 
@@ -522,7 +498,8 @@ All tables across summary and detail tabs must reconcile. The following checks m
 - **Family surplus calculated first** (C1) — combined Ke + Casey net income minus all household expenses
 - **Surplus distribution order** (C2): Rey RESP → Jey RESP → Casey TFSA → Ke TFSA → Casey RRSP → Ke RRSP → Casey non-reg. All remaining surplus goes to Casey non-reg. Ke non-reg receives no new contributions
 - **Household expenses are not split** between Ke and Casey — full expense is deducted from combined family surplus in C1
-- **C1–C10 are the source of truth** — Summary tables must aggregate from C1–C10, never compute independently
+- **Parental leave** — Casey's salary is reduced by $60,000 in 2026 and 2027 (hardcoded in `projection.py`). This also reduces RRSP room for those years. 2028 resumes normal growth.
+- **C1–C10 are the source of truth** — Snapshot values must aggregate from C1–C10, never compute independently
 - **RRSP annuitized at each member's retirement date** — balance × `rrsp_annuity_rate_pct` = fixed annual nominal payout. Payout loses real purchasing power over time as inflation erodes it
 - **All targets marked `nominal_or_real = real` must be inflated** to the retirement date before comparing against projections
 
@@ -539,12 +516,12 @@ pip install openpyxl pandas yfinance
 ## Running the Model
 
 ```bash
-# Base case only
+# Base case only + selected scenarios from paramters
 python main.py
 
 # Base case + all shock scenarios
 python main.py --scenarios all
 
-# Specific scenario
+# Base case + Specific scenario
 python main.py --scenarios early_exit_ke low_returns
 ```

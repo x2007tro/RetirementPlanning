@@ -25,7 +25,9 @@ from output import (build_summary, print_terminal, write_excel,
 
 OUTPUT_DIR = os.path.join(os.path.dirname(__file__), 'output')
 TIMESTAMP = datetime.now().strftime('%Y%m%d_%H%M%S')
+TIMESTAMP = datetime.now().strftime('%Y%m%d_%H%M%S')
 OUTPUT_PATH = os.path.join(OUTPUT_DIR, f'retirement_output_{TIMESTAMP}.xlsx')
+DEBUG_PATH = os.path.join(OUTPUT_DIR, f'debugging_{TIMESTAMP}.xlsx')
 
 
 def main():
@@ -86,44 +88,40 @@ def main():
     # Terminal output
     print_terminal(data, summaries, labels)
 
-    # Excel output
+    # Excel output — summary workbook
     wb = Workbook()
     if 'Sheet' in wb.sheetnames:
         del wb['Sheet']
 
     for sid in scenario_ids:
         write_excel(data, results[sid], summaries[sid], sid, wb,
-                    write_details=(sid == 'base_case'))
-
-    # Write dedicated tabs (uses base_case result)
-    base_result = results['base_case']
-    write_expense_at_retirement(data, base_result, wb)
-    write_pension_calculation(data, base_result, wb)
-    write_holdings_detail(data, wb)
-    write_contribution_room(data, base_result, wb)
-    write_re_snapshot(data, base_result, wb)
-    write_property_growth(data, base_result, wb)
-    write_mortgage_schedule(data, base_result, wb)
-
-    # Reorder tabs
-    desired_order = [
-        'summary',
-        'expense at retirement',
-        'pension payment calculation',
-        'investment holdings',
-        'contribution room',
-        'investment account growth',
-        'RE snapshot at retirement',
-        'property growth',
-        'mortgage payment schedule',
-    ]
-    for i, name in enumerate(desired_order):
-        if name in wb.sheetnames:
-            current_idx = wb.sheetnames.index(name)
-            wb.move_sheet(name, offset=i - current_idx)
+                    write_details=False)
 
     wb.save(OUTPUT_PATH)
-    print(f"Excel output: {OUTPUT_PATH}")
+    print(f"Summary output: {OUTPUT_PATH}")
+
+    # Excel output — debugging workbook (all detail tabs)
+    db = Workbook()
+    if 'Sheet' in db.sheetnames:
+        del db['Sheet']
+
+    base_result = results['base_case']
+    write_excel(data, base_result, summaries['base_case'], 'base_case', db,
+                write_details=True)
+    # Remove the scenario snapshot tab — debugging only needs detail tabs
+    if 'base_case' in db.sheetnames:
+        del db['base_case']
+
+    write_expense_at_retirement(data, base_result, db)
+    write_pension_calculation(data, base_result, db)
+    write_holdings_detail(data, db)
+    write_contribution_room(data, base_result, db)
+    write_re_snapshot(data, base_result, db)
+    write_property_growth(data, base_result, db)
+    write_mortgage_schedule(data, base_result, db)
+
+    db.save(DEBUG_PATH)
+    print(f"Debug output: {DEBUG_PATH}")
 
 
 if __name__ == '__main__':

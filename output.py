@@ -5,7 +5,7 @@ All sections: Summary Tables 1-3, Sections A, B, C1-C10, D (holdings), E1-E3.
 
 from typing import Dict, List
 from openpyxl import Workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Font, Alignment
 
 from loader import ModelData, HOLDINGS_DIR
 from portfolio import parse_holdings_detail, _find_holdings_file
@@ -189,6 +189,7 @@ def build_summary(data: ModelData, result: ProjectionResult) -> dict:
 
     tr = tax_retire / 100.0
     return {
+        'ke_retire_year': ke_retire_yr,
         # Table 1
         'annual_income_real': net_real,
         'liquid_cash_real': liquid_real,
@@ -207,22 +208,27 @@ def build_summary(data: ModelData, result: ProjectionResult) -> dict:
         'estate_threshold': estate_thresh,
         # Table 3 — income sources
         'ke_pension_gross_nom': ke_total_pension,
+        'ke_pension_gross_real': deflate(ke_total_pension, cpi, yrs_to_ke_retire),
         'ke_pension_tax_nom': ke_total_pension * tr,
         'ke_pension_net_nom': ke_total_pension * (1 - tr),
         'ke_pension_net_real': deflate(ke_total_pension * (1 - tr), cpi, yrs_to_ke_retire),
         'casey_pension_gross_nom': casey_total_pension,
+        'casey_pension_gross_real': deflate(casey_total_pension, cpi, yrs_to_ke_retire),
         'casey_pension_tax_nom': casey_total_pension * tr,
         'casey_pension_net_nom': casey_total_pension * (1 - tr),
         'casey_pension_net_real': deflate(casey_total_pension * (1 - tr), cpi, yrs_to_ke_retire),
         'rrsp_annuity_gross_nom': rrsp_annuity_nom,
+        'rrsp_annuity_gross_real': deflate(rrsp_annuity_nom, cpi, yrs_to_ke_retire),
         'rrsp_annuity_tax_nom': rrsp_annuity_nom * tr,
         'rrsp_annuity_net_nom': rrsp_annuity_nom * (1 - tr),
         'rrsp_annuity_net_real': deflate(rrsp_annuity_nom * (1 - tr), cpi, yrs_to_ke_retire),
         'net_rental_gross_nom': net_rental_nom,
+        'net_rental_gross_real': deflate(net_rental_nom, cpi, yrs_to_ke_retire),
         'net_rental_tax_nom': net_rental_nom * tr if net_rental_nom > 0 else 0,
         'net_rental_net_nom': net_rental_nom * (1 - tr) if net_rental_nom > 0 else net_rental_nom,
         'net_rental_net_real': deflate(net_rental_nom * (1 - tr) if net_rental_nom > 0 else net_rental_nom, cpi, yrs_to_ke_retire),
         'total_gross_nom': total_gross_nom,
+        'total_gross_real': deflate(total_gross_nom, cpi, yrs_to_ke_retire),
         'total_tax_nom': tax_nom,
         'total_net_nom': net_nom,
         'total_net_real': net_real,
@@ -254,142 +260,45 @@ def build_summary(data: ModelData, result: ProjectionResult) -> dict:
 # ═══════════════════════════════════════════════════════════════════════
 
 def print_terminal(data: ModelData, summaries: Dict[str, dict], labels: Dict[str, str]):
-    """Print summary to terminal — same layout as Excel summary sheet."""
+    """Print summary to terminal — matches Excel snapshot format."""
     scenarios = list(summaries.keys())
     cw = 18  # column width per scenario
-    lw = 40  # label width
+    lw = 30  # label width
     base = summaries[scenarios[0]]
-
-    def _hdr(title):
-        print(f"\n{'=' * (lw + 2 + cw * len(scenarios))}")
-        print(f"  {title}")
-        print(f"{'=' * (lw + 2 + cw * len(scenarios))}")
-
-    def _scen_hdr():
-        cols = ''.join(f"{labels.get(s, s)[:cw-1]:>{cw}}" for s in scenarios)
-        print(f"  {'':>{lw}} {cols}")
-        print(f"  {'-' * lw} {('-' * cw) * len(scenarios)}")
 
     def _row(label, vals):
         cols = ''.join(f"{v:>{cw}}" for v in vals)
         print(f"  {label:<{lw}} {cols}")
 
-    def _section(title):
-        print()
-        cols = ''.join(f"{'':>{cw}}" for _ in scenarios)
-        print(f"  {title:<{lw}} {cols}")
-        print(f"  {'-' * lw} {('-' * cw) * len(scenarios)}")
+    width = lw + 2 + cw * len(scenarios)
 
-    # ── Personalized summary ──
-    ke = data.members['ke']
-    retire_age = ke.retirement_age
-    income_real = _fmt(round(base['annual_income_real'], -3))
-    liquid_real = _fmt(round(base['liquid_cash_real'], -3))
-    re_equity_real = _fmt(round(base['re_equity_real'], -3))
-    print(f"\n  Ke, if you and your spouse both retire at age {retire_age}, you are expected to have"
-          f" {income_real} of annual net income, liquid cash of {liquid_real}"
-          f" and real estate equity of {re_equity_real}."
-          f" The amounts are in real terms ({BASE_YEAR} dollars).")
+    # Scenario column headers
+    print()
+    cols = ''.join(f"{labels.get(s, s)[:cw-1]:>{cw}}" for s in scenarios)
+    print(f"  {'':>{lw}} {cols}")
+    print(f"  {'=' * width}")
 
-    cpi_pct = data.get_assumption('cpi_inflation_rate_pct')
-    sal_pct = data.get_assumption('base_salary_growth_rate_pct')
-    re_pct = data.get_assumption('re_growth_rate_pct')
-    inv_pct = data.get_assumption('nominal_investment_return_pct')
-    vac_pct = data.get_assumption('re_vacancy_rate')
-    print(f"  Key assumptions include CPI {cpi_pct}%, salary growth rate {sal_pct}%,"
-          f" real estate growth rate {re_pct}%, investment return {inv_pct}%"
-          f" and {vac_pct}% vacancy rate.")
+    retire_hdrs = ''.join(
+        f"{'Retire ' + str(summaries[s]['ke_retire_year']):>{cw}}" for s in scenarios)
+    print(f"  {'--- Snapshot (Real; ' + str(BASE_YEAR) + '$) ---':<{lw}} {retire_hdrs}")
+    print(f"  {'-' * width}")
 
-    _hdr("SUMMARY")
-    _scen_hdr()
-
-    # Table 1
-    _section(f'Table 1: Dollar Metrics (real {BASE_YEAR} $)')
-    _row('Annual income', [_fmt(summaries[s]['annual_income_real']) for s in scenarios])
-    _row('Liquid cash at retirement', [_fmt(summaries[s]['liquid_cash_real']) for s in scenarios])
-    _row('RESP balance at retirement', [_fmt(summaries[s]['resp_balance_real']) for s in scenarios])
-    _row('RE equity', [_fmt(summaries[s]['re_equity_real']) for s in scenarios])
-
-    # Table 2
-    _section('Table 2: Pass/Fail')
-    _row(f"Net income >= {_fmt(base['income_threshold'])}",
-         [f"{_pf(summaries[s]['income_pass'])} {_fmt(summaries[s]['income_actual'])}" for s in scenarios])
-    _row(f"Liquidity >= {_fmt(base['liquidity_threshold'])}",
-         [f"{_pf(summaries[s]['liquidity_pass'])} {_fmt(summaries[s]['liquidity_actual'])}" for s in scenarios])
-    _row('Mortgage-free',
-         [_pf(summaries[s]['mortgage_pass']) for s in scenarios])
-    _row(f"Estate >= {_fmt(base['estate_threshold'])}",
-         [f"{_pf(summaries[s]['estate_pass'])} {_fmt(summaries[s]['estate_actual'])}" for s in scenarios])
-
-    # Table 3
-    _section('Table 3: Income Sources')
-    for label, key in [
-        ('Ke pension gross (nominal)', 'ke_pension_gross_nom'),
-        ('Casey pension gross (nominal)', 'casey_pension_gross_nom'),
-        ('RRSP annuity gross (nominal)', 'rrsp_annuity_gross_nom'),
-        ('Net rental gross (nominal)', 'net_rental_gross_nom'),
-        ('Total gross (nominal)', 'total_gross_nom'),
-        ('Total tax (nominal)', 'total_tax_nom'),
-        ('Total net (nominal)', 'total_net_nom'),
-        (f'Total net (real {BASE_YEAR} $)', 'total_net_real'),
-        ('Total expense (nominal)', 'total_expense_nom'),
-        (f'Total expense (real {BASE_YEAR} $)', 'total_expense_real'),
-    ]:
+    rows = [
+        ('Annual income',            'total_net_real',            False),
+        ('  Ke pension gross',       'ke_pension_gross_real',     True),
+        ('  Casey pension gross',    'casey_pension_gross_real',  True),
+        ('  RRSP annuity gross',     'rrsp_annuity_gross_real',  True),
+        ('  Net rental gross',       'net_rental_gross_real',     True),
+        ('  Total gross',            'total_gross_real',          True),
+        ('  Total net',              'total_net_real',            True),
+        ('Liquid cash at retirement','liquid_cash_real',          False),
+        ('  TFSA',                   'tfsa_real',                 True),
+        ('  Non-registered',         'nonreg_real',              True),
+        ('RESP',                     'resp_balance_real',         False),
+        ('RE equity',                're_equity_real',            False),
+    ]
+    for label, key, _ in rows:
         _row(label, [_fmt(summaries[s][key]) for s in scenarios])
-
-    # Wealth Snapshot (nominal)
-    _section('Wealth Snapshot (nominal)')
-    for label, key in [
-        ('TFSA', 'tfsa_nom'),
-        ('Non-registered', 'nonreg_nom'),
-        ('Liquid cash (TFSA + non-reg)', 'liquid_nom'),
-        ('RESP', 'resp_nom'),
-        ('RE equity', 're_equity_nom'),
-        ('Total wealth', 'total_wealth_nom'),
-    ]:
-        _row(label, [_fmt(summaries[s][key]) for s in scenarios])
-
-    # Wealth Snapshot (real)
-    _section(f'Wealth Snapshot (real {BASE_YEAR} $)')
-    for label, key in [
-        ('Liquid cash', 'liquid_real'),
-        ('RESP', 'resp_real'),
-        ('RE equity', 're_equity_real'),
-    ]:
-        _row(label, [_fmt(summaries[s][key]) for s in scenarios])
-
-    # ── Warnings ──
-    print(f"\n{'=' * 80}")
-    print("  WARNINGS")
-    print(f"{'=' * 80}")
-
-    if base.get('ke_oas_clawback'):
-        print("  ! Ke: OAS clawback risk \u2014 projected individual income > ~$90,000")
-    if base.get('casey_oas_clawback'):
-        print("  ! Casey: OAS clawback risk \u2014 projected individual income > ~$90,000")
-
-    ke_pd = base.get('ke_pension_detail')
-    if ke_pd and isinstance(ke_pd, PensionDetail):
-        margin = ke_pd.rule_of_85_check
-        if ke_pd.rule_of_85_met:
-            print(f"  Ke: Rule of 85 met (margin = {margin:.1f} years)")
-        elif abs(margin) < 1:
-            print(f"  ! Ke: Rule of 85 NEAR-MISS (margin = {margin:.1f} years)")
-
-    casey_pd = base.get('casey_pension_detail')
-    if casey_pd and isinstance(casey_pd, PensionDetail):
-        margin = casey_pd.rule_of_85_check
-        if casey_pd.rule_of_85_met:
-            print(f"  Casey: Rule of 85 met (margin = {margin:.1f} years)")
-        elif abs(margin) < 1:
-            print(f"  ! Casey: Rule of 85 NEAR-MISS (margin = {margin:.1f} years)")
-
-    cherrilee_mortgage_in_expenses = any(
-        'cherrilee' in e.description.lower() and 'mortgage' in e.description.lower()
-        for e in data.expenses
-    )
-    if not cherrilee_mortgage_in_expenses:
-        print("  NOTE: Cherrilee total expense (from property growth table) added as household expense")
 
     print()
 
@@ -406,121 +315,46 @@ def write_excel(
     wb: Workbook,
     write_details: bool = True,
 ):
-    """Write summary sheet + (optionally) investment account growth sheet."""
+    """Write one tab per scenario with a single snapshot table, plus optionally detail tabs."""
 
-    bold = Font(bold=True)
-    cpi = data.get_assumption('cpi_inflation_rate_pct')
-    ke = data.members['ke']
-    retire_year = ke.retirement_year
-    yrs_to_retire = retire_year - BASE_YEAR
+    ws = wb.create_sheet(scenario_id)
 
-    # ── Summary sheet (metrics as rows, scenarios as columns) ──
-    if 'summary' not in wb.sheetnames:
-        ws = wb.create_sheet('summary')
-    else:
-        ws = wb['summary']
+    # Row 3: section header
+    retire_yr = summary['ke_retire_year']
+    ws.cell(3, 1, f'--- Retirement ({retire_yr}) Snapshot (Real; {BASE_YEAR}$) --- ')
 
-    # Row labels (written once with the first scenario)
-    row_labels = [
-        f'--- Table 1: Dollar Metrics (real {BASE_YEAR} $) ---',
-        'Annual income',
-        'Liquid cash at retirement',
-        'RESP balance at retirement',
-        'RE equity',
-        '',
-        '--- Table 2: Pass/Fail ---',
-        f"Net income >= {_fmt(summary['income_threshold'])}",
-        f"Liquidity >= {_fmt(summary['liquidity_threshold'])}",
-        'Mortgage-free',
-        f"Estate >= {_fmt(summary['estate_threshold'])}",
-        '',
-        '--- Table 3: Income Sources ---',
-        'Ke pension gross (nominal)',
-        'Casey pension gross (nominal)',
-        'RRSP annuity gross (nominal)',
-        'Net rental gross (nominal)',
-        'Total gross (nominal)',
-        'Total tax (nominal)',
-        'Total net (nominal)',
-        f'Total net (real {BASE_YEAR} $)',
-        'Total expense (nominal)',
-        f'Total expense (real {BASE_YEAR} $)',
-        '',
-        '--- Wealth Snapshot (nominal) ---',
-        'TFSA',
-        'Non-registered',
-        'Liquid cash (TFSA + non-reg)',
-        'RESP',
-        'RE equity',
-        'Total wealth',
-        '',
-        f'--- Wealth Snapshot (real {BASE_YEAR} $) ---',
-        'Liquid cash',
-        'RESP',
-        'RE equity',
+    # Rows 4-15: metric labels in A, values in B
+    # indent=True for sub-items under Annual income and Liquid cash
+    rows = [
+        ('Annual income',             summary['total_net_real'],        False),
+        ('Ke pension gross',           summary['ke_pension_gross_real'], True),
+        ('Casey pension gross',        summary['casey_pension_gross_real'], True),
+        ('RRSP annuity gross',         summary['rrsp_annuity_gross_real'], True),
+        ('Net rental gross',           summary['net_rental_gross_real'], True),
+        ('Total gross',                summary['total_gross_real'],      True),
+        ('Total net',                  summary['total_net_real'],        True),
+        ('Liquid cash at retirement',  summary['liquid_cash_real'],     False),
+        ('TFSA',                       summary['tfsa_real'],            True),
+        ('Non-registered',             summary['nonreg_real'],          True),
+        ('RESP',                       summary['resp_balance_real'],    False),
+        ('RE equity',                  summary['re_equity_real'],       False),
     ]
-
-    row_values = [
-        '',
-        summary['annual_income_real'],
-        summary['liquid_cash_real'],
-        summary['resp_balance_real'],
-        summary['re_equity_real'],
-        '',
-        '',
-        f"{_pf(summary['income_pass'])} {_fmt(summary['income_actual'])}",
-        f"{_pf(summary['liquidity_pass'])} {_fmt(summary['liquidity_actual'])}",
-        _pf(summary['mortgage_pass']),
-        f"{_pf(summary['estate_pass'])} {_fmt(summary['estate_actual'])}",
-        '',
-        '',
-        summary['ke_pension_gross_nom'],
-        summary['casey_pension_gross_nom'],
-        summary['rrsp_annuity_gross_nom'],
-        summary['net_rental_gross_nom'],
-        summary['total_gross_nom'],
-        summary['total_tax_nom'],
-        summary['total_net_nom'],
-        summary['total_net_real'],
-        summary['total_expense_nom'],
-        summary['total_expense_real'],
-        '',
-        '',
-        summary['tfsa_nom'],
-        summary['nonreg_nom'],
-        summary['liquid_nom'],
-        summary['resp_nom'],
-        summary['re_equity_nom'],
-        summary['total_wealth_nom'],
-        '',
-        '',
-        summary['liquid_real'],
-        summary['resp_real'],
-        summary['re_equity_real'],
-    ]
-
-    # Determine which column to write to
-    # Column 1 = labels, column 2+ = scenario values
-    col = 2
-    while ws.cell(2, col).value is not None:
-        col += 1
-
-    # Write labels in column 1 (only once)
-    if col == 2:
-        for i, label in enumerate(row_labels):
-            if label:
-                ws.cell(3 + i, 1, label)
-
-    # Write scenario header and values
-    ws.cell(2, col, scenario_id).font = bold
-    for i, val in enumerate(row_values):
-        if val != '':
-            _set_cell(ws, 3 + i, col, val)
+    indent_align = Alignment(indent=1)
+    for i, (label, val, indented) in enumerate(rows):
+        cell = ws.cell(4 + i, 1, label)
+        if indented:
+            cell.alignment = indent_align
+        _set_cell(ws, 4 + i, 2, val)
 
     if not write_details:
         return
 
     # ── Investment account growth sheet ──
+    bold = Font(bold=True)
+    cpi = data.get_assumption('cpi_inflation_rate_pct')
+    ke = data.members['ke']
+    retire_year = ke.retirement_year
+    yrs_to_retire = retire_year - BASE_YEAR
     name = f'investment account growth'
     if name in wb.sheetnames:
         ds = wb[name]
