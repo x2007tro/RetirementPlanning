@@ -13,6 +13,7 @@ The model reads from a structured Excel workbook (`retirement_plan_final.xlsx`),
 python main.py                                    # Base case + all included scenarios (default)
 python main.py --scenarios all                    # Same as above
 python main.py --scenarios job_loss_ke retire_later_65   # Base case + specific scenarios
+python main.py --balances                         # Print starting account balances and exit
 ```
 
 ---
@@ -516,12 +517,15 @@ pip install openpyxl pandas yfinance
 ## Running the Model
 
 ```bash
-# Base case only + selected scenarios from paramters
+# Base case + selected scenarios from workbook
 python main.py
 
 # Base case + all shock scenarios
 python main.py --scenarios all
 
-# Base case + Specific scenario
+# Base case + specific scenarios
 python main.py --scenarios early_exit_ke low_returns
+
+# Print starting account balances and exit
+python main.py --balances
 ```

@@ -164,6 +164,24 @@ def load_all_balances(accounts: dict, holdings_dir: str) -> Dict[str, float]:
     return balances
 
 
+def starting_balance_table(accounts: dict, balances: Dict[str, float]) -> list:
+    """
+    Return a table of initial account balances.
+    Each row is a dict with: account_id, member_id, account_type, balance.
+    Sorted by member then account type.
+    """
+    rows = []
+    for acct_id, acct in accounts.items():
+        rows.append({
+            'account_id': acct_id,
+            'member_id': acct.member_id,
+            'account_type': acct.account_type,
+            'balance': balances.get(acct_id, 0.0),
+        })
+    rows.sort(key=lambda r: (r['member_id'], r['account_type']))
+    return rows
+
+
 if __name__ == '__main__':
     # Quick test
     from loader import HOLDINGS_DIR

@@ -14,6 +14,7 @@ from datetime import datetime
 from openpyxl import Workbook
 
 from loader import load_all
+from portfolio import starting_balance_table
 from projection import run_projection
 from scenarios import apply_overrides
 from output import (build_summary, print_terminal, write_excel,
@@ -34,10 +35,24 @@ def main():
     parser = argparse.ArgumentParser(description='Family Retirement Planning Model')
     parser.add_argument('--scenarios', nargs='*', default=None,
                         help='Scenarios to run (use "all" for all included)')
+    parser.add_argument('--balances', action='store_true',
+                        help='Print starting account balances and exit')
     args = parser.parse_args()
 
     print("Loading data...")
     data = load_all()
+
+    if args.balances:
+        table = starting_balance_table(data.accounts, data.account_balances)
+        total = 0.0
+        print(f"\n  {'Account':<20} {'Member':<10} {'Type':<16} {'Balance':>12}")
+        print(f"  {'-' * 60}")
+        for r in table:
+            print(f"  {r['account_id']:<20} {r['member_id']:<10} {r['account_type']:<16} ${r['balance']:>11,.2f}")
+            total += r['balance']
+        print(f"  {'-' * 60}")
+        print(f"  {'TOTAL':<48} ${total:>11,.2f}\n")
+        return
 
     # Validate critical inputs
     for mid in ['ke', 'casey']:
